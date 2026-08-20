@@ -1,110 +1,114 @@
 # PulseEdge
 
-PulseEdge est un dashboard de monitoring temps réel des écarts bid/ask entre six exchanges centralisés. La V1 détecte des opportunités indicatives dont le gain net de frais taker est supérieur ou égal à 0,50 %. Elle n'exécute aucun ordre.
+**Real-time cross-exchange arbitrage opportunity monitoring.**
 
-## Démarrage rapide
+PulseEdge monitors bid/ask price gaps across six centralized exchanges. V1 identifies indicative opportunities with a net gain of at least 0.50% after taker fees. It does not place orders.
 
-Prérequis : Node.js 22+.
+## Quick start
+
+Requirement: Node.js 22 or later.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Ouvrir ensuite [http://localhost:3000](http://localhost:3000). Le gateway écoute sur `ws://localhost:8787` et expose un diagnostic HTTP sur [http://localhost:8787/health](http://localhost:8787/health).
+Open [http://localhost:3000](http://localhost:3000). The gateway listens on `ws://localhost:8787` and exposes a public health check at [http://localhost:8787/health](http://localhost:8787/health).
 
-Le mode démo est la valeur par défaut. Il produit un flux déterministe suffisamment réaliste pour tester l'interface sans dépendre de la disponibilité ou de la localisation des APIs CEX.
+Demo mode is enabled by default. It produces a deterministic, realistic feed so the application can be evaluated without depending on CEX API availability or geographic restrictions.
 
-Le dashboard détecte automatiquement le fuseau IANA du navigateur (`Africa/Casablanca`, `Asia/Tokyo`, etc.) et le transmet au gateway. Aucun réglage manuel n'est nécessaire.
+The dashboard automatically detects the browser's IANA time zone (`Africa/Casablanca`, `Asia/Tokyo`, and others) and sends it to the gateway. No manual time-zone configuration is required.
 
-Le profil de sécurité et la checklist de déploiement sont détaillés dans [`SECURITY.md`](SECURITY.md). En production, `NEXT_PUBLIC_GATEWAY_URL` doit utiliser `wss://` et `ALLOWED_ORIGINS` doit contenir l'origine HTTPS exacte du dashboard.
+The security model and production checklist are documented in [`SECURITY.md`](SECURITY.md). In production, `NEXT_PUBLIC_GATEWAY_URL` must use `wss://`, and `ALLOWED_ORIGINS` must contain the dashboard's exact HTTPS origin.
 
-L'interface détecte également la langue du navigateur au premier lancement. Le sélecteur du header permet de basculer instantanément entre English, Español, Français et Deutsch ; le choix est mémorisé dans le navigateur.
+The interface also detects the browser language on first launch. The header selector switches instantly between English, Español, Français, and Deutsch, and stores the preference locally.
 
-## Mode live
+## Live mode
 
 ```bash
 DATA_MODE=live npm run dev
 ```
 
-Pour limiter les exchanges :
+To enable only selected exchanges:
 
 ```bash
 DATA_MODE=live ENABLED_EXCHANGES=binance,okx,bybit npm run dev
 ```
 
-Chaque adaptateur utilise une connexion publique et souscrit aux dix marchés. Le gestionnaire applique heartbeat et reconnexion exponentielle. Les listings et formats d'API peuvent évoluer : valider les symboles et les barèmes avant toute démonstration live.
+Each adapter opens a public connection and subscribes to the ten configured markets. The connection manager implements exchange-specific heartbeats, silence detection, and exponential reconnection. Exchange listings and API formats may change, so symbol mappings and fee assumptions should be verified before any live demonstration.
 
-## Fonctionnement
+## Architecture
 
 ```text
-6 flux CEX publics ──► normalisation des quotes ──► moteur incrémental
-                                                          │
-                                             filtre net ≥ 0,50 %
-                                                          │
-                                             WebSocket du gateway
-                                                          │
-                                             dashboard Next.js
+6 public CEX feeds ──► quote normalization ──► incremental engine
+                                                    │
+                                         net gain ≥ 0.50%
+                                                    │
+                                           gateway WebSocket
+                                                    │
+                                           Next.js dashboard
 ```
 
-Le moteur recalcule seulement les directions affectées par une nouvelle quote. Il n'attend pas un intervalle de publication. Le navigateur reçoit chaque événement et applique les changements au prochain frame de rendu avec `requestAnimationFrame`; cette optimisation n'est pas sur le chemin critique du monitoring.
+The engine recalculates only the directions affected by each incoming quote. It does not wait for a publication interval. The browser processes every event and applies visual updates on the next `requestAnimationFrame`; this rendering optimization is not part of the monitoring critical path.
 
-Règles de stabilité :
+Stability rules:
 
-- entrée à 0,50 % net ;
-- maintien jusqu'à 0,40 % ;
-- retrait après 750 ms sous le seuil de sortie ;
-- expiration si une quote a plus de 1 500 ms ;
-- comparaison refusée si les réceptions diffèrent de plus de 1 000 ms ;
-- identifiant stable `paire:exchange_achat->exchange_vente`.
+- enter at a net gain of 0.50%;
+- remain visible down to 0.40%;
+- remove after 750 ms below the exit threshold;
+- expire when either quote is older than 1,500 ms;
+- reject comparisons when quote reception times differ by more than 1,000 ms;
+- keep a stable ID in the form `pair:buy_exchange->sell_exchange`.
 
-Le board conserve toutes les opportunités éligibles en mémoire mais affiche uniquement le top 20 après filtrage.
+The engine retains every eligible opportunity in memory, while the dashboard displays only the top 20 after filtering.
 
-## Simulation et analytique
+## Simulation and analytics
 
-La V1 utilise une base fixe de 100 USD, réutilisée théoriquement sans capitalisation. Une exploitation simulée est comptée uniquement lorsque les deux quotes ont changé depuis l'exploitation précédente, que le gain reste supérieur ou égal à 0,50 % et qu'au moins une seconde s'est écoulée. Ce compteur ne représente pas une exécution réelle.
+V1 uses a fixed reference capital of USD 100, theoretically reused without compounding. A simulated capture is counted only when both quotes have changed since the previous capture, the net gain remains at least 0.50%, and at least one second has elapsed. This counter does not represent real order execution or realized profit.
 
-Les statistiques sont calculées sur l'heure locale en cours et clôturées à chaque changement d'heure. Six camemberts présentent les répartitions par paire, niveau de gain, exchange d'achat, exchange de vente, durée de vie et fraîcheur.
+Statistics are calculated for the current local hour and finalized whenever the hour changes. Six donut charts show distributions by pair, gain range, buy exchange, sell exchange, opportunity lifetime, and quote freshness.
 
-Les captures et cycles de vie sont persistés dans `data/`. À minuit dans chaque fuseau actif, le gateway génère automatiquement :
+Captures and opportunity lifecycles are persisted under `data/`. At midnight in every active time zone, the gateway automatically generates:
 
 ```text
-data/reports/<fuseau>/<date>/
+data/reports/<time-zone>/<date>/
 ├── opportunities.csv
 ├── hourly-summary.csv
 └── daily-report.md
 ```
 
-Le job est idempotent et génère aussi le rapport manquant au prochain démarrage si le gateway était arrêté à minuit. Les liens de téléchargement apparaissent dans le dashboard.
+Report generation is idempotent. If the gateway was offline at midnight, it generates the missing report on the next startup. Download links are exposed in the dashboard.
 
-## Limites assumées
+## Explicit assumptions and limitations
 
-- Capital supposé déjà positionné sur chaque exchange.
-- Coinbase USD est normalisé vers USDT sans correction dynamique USD/USDT.
-- Les opportunités utilisent le meilleur ask à l'achat et le meilleur bid à la vente.
-- La projection sur 100 USD est linéaire et n'intègre pas la profondeur du carnet, le slippage, les soldes ou les ordres partiellement exécutés.
-- Les frais sont des valeurs taker conservatrices configurées dans `apps/gateway/src/config.ts`.
-- Ce produit est un outil de monitoring, pas un conseil financier ni un moteur d'exécution.
+- Capital is assumed to be pre-positioned on every exchange.
+- Coinbase USD markets are normalized to USDT without a dynamic USD/USDT adjustment.
+- Opportunities use the best ask for buying and the best bid for selling.
+- The USD 100 projection is linear and does not model order-book depth, slippage, account balances, or partial fills.
+- Fees are conservative taker-fee assumptions configured in `apps/gateway/src/config.ts`.
+- PulseEdge is a monitoring tool, not financial advice or an execution engine.
 
-## Santé des connexions
+## Connection health
 
-Chaque adaptateur maintient sa connexion avec le heartbeat propre au CEX. Un watchdog ferme uniquement un flux devenu silencieux au-delà de son délai autorisé, puis applique une reconnexion exponentielle. KuCoin utilise les valeurs `pingInterval` et `pingTimeout` fournies par son endpoint bootstrap. Le endpoint public `/health` expose uniquement l'état et le mode. Les diagnostics détaillés sont disponibles sur `/internal/health` avec `Authorization: Bearer <HEALTH_TOKEN>`.
+Each adapter maintains its connection using the heartbeat mechanism required by its CEX. A watchdog closes only a feed that remains silent beyond its allowed timeout, then applies exponential reconnection. KuCoin uses the `pingInterval` and `pingTimeout` values returned by its bootstrap endpoint.
 
-## Commandes
+The public `/health` endpoint exposes only availability and operating mode. Detailed diagnostics are available at `/internal/health` and require `Authorization: Bearer <HEALTH_TOKEN>`.
+
+## Commands
 
 ```bash
-npm run dev        # gateway + frontend
-npm run test       # moteur, protocole et contrôles de sécurité
-npm run typecheck  # TypeScript complet
-npm run build      # builds de production
+npm run dev        # gateway and frontend
+npm run test       # engine, protocol, and security checks
+npm run typecheck  # full TypeScript validation
+npm run build      # production builds
 ```
 
-## Structure
+## Project structure
 
 ```text
-apps/gateway/      ingestion CEX, moteur, mode démo, WebSocket public
-apps/web/          dashboard Next.js
-packages/shared/   contrats TypeScript partagés
+apps/gateway/      CEX ingestion, engine, demo mode, and public WebSocket
+apps/web/          Next.js dashboard
+packages/shared/   shared TypeScript contracts
 ```
 
-La V2 pourra ajouter la simulation de profondeur, les soldes authentifiés et l'exécution contrôlée. Ces fonctions sont volontairement absentes de la V1.
+V2 may add order-book depth simulation, authenticated balance tracking, and controlled execution. These capabilities are intentionally excluded from V1.
