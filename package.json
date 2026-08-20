@@ -1,0 +1,24 @@
+{
+  "name": "pulseedge",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n gateway,web -c cyan,magenta \"npm run dev -w @pulseedge/gateway\" \"npm run dev -w @pulseedge/web\"",
+    "dev:gateway": "npm run dev -w @pulseedge/gateway",
+    "dev:web": "npm run dev -w @pulseedge/web",
+    "build": "npm run build -w @pulseedge/gateway && npm run build -w @pulseedge/web",
+    "test": "npm run test -w @pulseedge/gateway && npm run test -w @pulseedge/web",
+    "test:security:smoke": "node scripts/security-smoke.mjs",
+    "typecheck": "npm run typecheck -w @pulseedge/gateway && npm run typecheck -w @pulseedge/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
